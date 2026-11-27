@@ -14,7 +14,7 @@ if (-not $nodeCmd) {
 }
 $nodeBin = $nodeCmd.Source
 $nodeVer = (& $nodeBin -v).Trim()
-$nodeMajor = [int](& $nodeBin -p 'process.versions.node.split(".")[0]')
+$nodeMajor = if ($nodeVer -match '^v?(\d+)') { [int]$Matches[1] } else { 0 }
 if ($nodeMajor -lt 22) {
   Write-Warning "Detected Node.js $nodeVer ($nodeBin). Node.js >= 22 is recommended for built-in WebSocket."
 } else {
@@ -38,7 +38,8 @@ Remove-Item -Path (Join-Path $targetDir 'sidecars\periodic_table\status.json') -
 $sidecarPath = Join-Path $targetDir 'sidecars\periodic_table\sidecar.json'
 $cfg = Get-Content -Path $sidecarPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $cfg.command = $nodeBin
-$cfg | ConvertTo-Json -Depth 10 | Set-Content -Path $sidecarPath -Encoding UTF8
+$sidecarJson = ($cfg | ConvertTo-Json -Depth 10) + "`n"
+[System.IO.File]::WriteAllText($sidecarPath, $sidecarJson, (New-Object System.Text.UTF8Encoding($false)))
 
 if (-not $SkipShortcuts) {
   Write-Host "[3/3] Configuring local loopback debug flags on Antigravity shortcuts ..." -ForegroundColor Cyan
