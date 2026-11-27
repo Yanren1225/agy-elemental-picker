@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <filter id="glow-h" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#FF9E44" flood-opacity="0.55" />
+    </filter>
+    <filter id="glow-c" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#95B8FF" flood-opacity="0.50" />
+    </filter>
+    <filter id="glow-ne" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#FF85C0" flood-opacity="0.55" />
+    </filter>
+    <filter id="glow-ar" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#E3A7C0" flood-opacity="0.50" />
+    </filter>
+  </defs>
+
+  <!-- 2x2 glowing periodic tiles with ~10% transparent margin (grid bounds ~14..114) -->
+  <!-- Top-Left: H (#FF9E44 circle) -->
+  <g filter="url(#glow-h)">
+    <circle cx="38" cy="38" r="22" fill="#FF9E44" />
+    <text x="38" y="29" text-anchor="middle" font-family="Google Sans, -apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="9.5" font-weight="600" fill="#1E1F20" opacity="0.78">1</text>
+    <text x="38" y="47" text-anchor="middle" font-family="Google Sans, -apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="20" font-weight="600" fill="#1E1F20">H</text>
+  </g>
+
+  <!-- Top-Right: C (#95B8FF rounded square) -->
+  <g filter="url(#glow-c)">
+    <rect x="68" y="16" width="44" height="44" rx="13" ry="13" fill="#95B8FF" />
+    <text x="90" y="29" text-anchor="middle" font-family="Google Sans, -apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="9.5" font-weight="600" fill="#1E1F20" opacity="0.78">6</text>
+    <text x="90" y="47" text-anchor="middle" font-family="Google Sans, -apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="20" font-weight="600" fill="#1E1F20">C</text>
+  </g>
+
+  <!-- Bottom-Left: Ne (#FF85C0 circle) -->
+  <g filter="url(#glow-ne)">
+    <circle cx="38" cy="90" r="22" fill="#FF85C0" />
+    <text x="38" y="81" text-anchor="middle" font-family="Google Sans, -apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="9.5" font-weight="600" fill="#1E1F20" opacity="0.78">10</text>
+    <text x="38" y="99" text-anchor="middle" font-family="Google Sans, -apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="18.5" font-weight="600" fill="#1E1F20">Ne</text>
+  </g>
+
+  <!-- Bottom-Right: Ar (#E3A7C0 circle) -->
+  <g filter="url(#glow-ar)">
+    <circle cx="90" cy="90" r="22" fill="#E3A7C0" />
+    <text x="90" y="81" text-anchor="middle" font-family="Google Sans, -apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="9.5" font-weight="600" fill="#1E1F20" opacity="0.78">18</text>
+    <text x="90" y="99" text-anchor="middle" font-family="Google Sans, -apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="18.5" font-weight="600" fill="#1E1F20">Ar</text>
+  </g>
+</svg>

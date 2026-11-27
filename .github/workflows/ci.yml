@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (Node ${{ matrix.node }} / ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [22, 24]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Validate JSON manifests
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const plugin = JSON.parse(fs.readFileSync("plugin.json", "utf8"));
+            const sidecar = JSON.parse(fs.readFileSync("sidecars/periodic_table/sidecar.json", "utf8"));
+            const pkg = JSON.parse(fs.readFileSync("sidecars/periodic_table/package.json", "utf8"));
+            if (!plugin.name || !plugin.version) throw new Error("Invalid plugin.json");
+            if (sidecar.command !== "node") throw new Error("sidecar.json command must be \"node\"");
+            if (pkg.type !== "module") throw new Error("sidecar package.json must be ESM");
+            console.log("Manifests OK:", plugin.name, plugin.version);
+          '
+
+      - name: Syntax check
+        run: npm run check
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Smoke-test release packaging
+        run: npm run package

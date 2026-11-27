@@ -1,0 +1,13 @@
+{
+  "name": "elemental-picker",
+  "displayName": "Elemental Picker",
+  "version": "1.0.0",
+  "description": "Minimalist 118-element periodic table model selector & built-in live quota viewer for Antigravity Desktop, with auto dark/light theme and 4-language i18n (zh-CN/zh-TW/EN/JA).",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Yanren1225",
+    "url": "https://github.com/Yanren1225"
+  },
+  "homepage": "https://github.com/Yanren1225/agy-elemental-picker",
+  "repository": "https://github.com/Yanren1225/agy-elemental-picker"
+}

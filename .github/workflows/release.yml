@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v1.0.0; defaults to v<plugin.json version>)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve version & validate tag alignment
+        id: meta
+        run: |
+          PLUGIN_VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("plugin.json","utf8")).version')"
+          PLUGIN_NAME="$(node -p 'JSON.parse(require("node:fs").readFileSync("plugin.json","utf8")).name')"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="v${PLUGIN_VERSION}"
+          fi
+          EXPECTED_TAG="v${PLUGIN_VERSION}"
+          if [ "${TAG}" != "${EXPECTED_TAG}" ]; then
+            echo "Error: Tag (${TAG}) does not match plugin.json version (${EXPECTED_TAG})." >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${PLUGIN_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=${PLUGIN_NAME}-v${PLUGIN_VERSION}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Syntax check & unit tests
+        run: |
+          npm run check
+          npm test
+
+      - name: Package release archive & SHA256
+        run: npm run package
+
+      - name: Generate release notes
+        run: |
+          SHA="$(awk '{print $1}' dist/SHA256SUMS.txt)"
+          cat > release-notes.md <<EOF
+          ## Elemental Picker ${{ steps.meta.outputs.tag }}
+
+          Minimalist 118-element periodic table model selector & built-in live quota viewer for **Antigravity Desktop**.
+
+          ### Highlights · 核心亮点
+          - **118-Element Periodic Table**: Centered Shadow DOM modal with 0fps at rest, auto-lighting active element models (\`H\`, \`C\`, \`Ne\`, \`Ar\`) + \`19 K · Nano Banana\` easter egg and full 118-element trivia.
+          - **Instant Reasoning Effort Switching**: One-click \`Low / Medium / High / XHigh\` buttons (or keys \`1\`–\`4\`) via Antigravity's live model context — zero flicker.
+          - **Built-in Live Quota & Usage Dashboard**: Top-bar live quota pill + in-place dashboard showing 5-hour rolling windows, weekly allowance, reset countdowns, and a direct button for the official Usage page.
+          - **Auto Dark / Light Theme & 4-Language i18n**: Follows host appearance automatically; supports **English, 简体中文, 繁體中文, and 日本語**.
+          - **Zero Dependencies & Non-Invasive**: Pure Node.js 22+ ESM, loopback CDP only (\`127.0.0.1\`), never modifies \`app.asar\`.
+
+          ### Quick Install · 快速安装
+          Download and extract \`${{ steps.meta.outputs.zip_name }}\`:
+          - **macOS / Linux**: \`chmod +x install-mac.sh && ./install-mac.sh\`
+          - **Windows (PowerShell)**: \`powershell -ExecutionPolicy Bypass -File .\\install-windows.ps1\`
+
+          ### Verification · 文件校验
+          \`\`\`text
+          SHA256 (${{ steps.meta.outputs.zip_name }}): ${SHA}
+          \`\`\`
+          EOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ZIP_PATH="dist/${{ steps.meta.outputs.zip_name }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ZIP_PATH}" dist/SHA256SUMS.txt --clobber
+            gh release edit "${TAG}" --notes-file release-notes.md
+          else
+            gh release create "${TAG}" "${ZIP_PATH}" dist/SHA256SUMS.txt \
+              --title "Elemental Picker ${TAG}" \
+              --notes-file release-notes.md
+          fi

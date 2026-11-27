@@ -1,0 +1,12 @@
+{
+  "name": "agy-elemental-picker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimalist 118-element periodic table model selector & live quota viewer for Antigravity Desktop",
+  "scripts": {
+    "check": "node --check sidecars/periodic_table/elements.js sidecars/periodic_table/overlay.js sidecars/periodic_table/main.mjs scripts/package.mjs",
+    "test": "node --test tests/elements.test.mjs tests/sidecar.test.mjs",
+    "package": "node scripts/package.mjs"
+  }
+}

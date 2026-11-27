@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Periodic Table of Gemini — Interactive Preview</title>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: #131314;
+      color: #E3E3E3;
+      font-family: "Google Sans", "Google Sans Flex", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+    }
+    .app-shell {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 28px 24px 20px;
+      max-width: 920px;
+      margin: 0 auto;
+    }
+    .mock-chat-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+      padding: 40px 16px;
+    }
+    .mock-chat-area h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      color: #E3E3E3;
+    }
+    .mock-chat-area p {
+      margin: 0;
+      max-width: 560px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #9AA0A6;
+    }
+    .mock-hints {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .mock-hint-chip {
+      font-size: 12px;
+      color: #C4C7C5;
+      background: #1E1F20;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      padding: 5px 12px;
+    }
+    .mock-composer {
+      background: #1E1F20;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 22px;
+      padding: 14px 16px 12px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+    }
+    .mock-input {
+      font-size: 14px;
+      color: #8E918F;
+      padding: 4px 4px 14px;
+    }
+    .mock-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: relative;
+    }
+    .mock-footer-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .model-trigger {
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #282A2C;
+      color: #E3E3E3;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+    .model-trigger:hover {
+      background: #333537;
+      border-color: rgba(255, 255, 255, 0.20);
+    }
+    .model-trigger .caret {
+      font-size: 10px;
+      color: #9AA0A6;
+    }
+    .mock-send-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: none;
+      background: #E3E3E3;
+      color: #1E1F20;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: default;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .native-menu-popup {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 10px);
+      width: 320px;
+      max-height: 340px;
+      overflow-y: auto;
+      background: #282A2C;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 6px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+      z-index: 100;
+    }
+    .native-menu-popup[hidden] {
+      display: none;
+    }
+    .native-menu-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 10px;
+      color: #E3E3E3;
+      font-family: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .native-menu-item:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .native-menu-item.is-selected {
+      color: #8AB4F8;
+      background: rgba(138, 180, 248, 0.10);
+    }
+    .status-error {
+      margin-top: 12px;
+      color: #F28B82;
+      font-size: 13px;
+    }
+    .theme-toggle-btn {
+      font-family: inherit;
+      font-size: 12px;
+      color: #C4C7C5;
+      background: #282A2C;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    html[data-theme="light"],
+    html[data-theme="light"] body {
+      color-scheme: light;
+      background: #F6F8FB;
+      color: #1F1F1F;
+    }
+    html[data-theme="light"] .mock-chat-area h1 { color: #1F1F1F; }
+    html[data-theme="light"] .mock-chat-area p { color: #5F6368; }
+    html[data-theme="light"] .mock-hint-chip {
+      color: #444746;
+      background: #FFFFFF;
+      border-color: rgba(15, 23, 42, 0.10);
+    }
+    html[data-theme="light"] .mock-composer {
+      background: #FFFFFF;
+      border-color: rgba(15, 23, 42, 0.10);
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    }
+    html[data-theme="light"] .mock-input { color: #5F6368; }
+    html[data-theme="light"] .model-trigger,
+    html[data-theme="light"] .theme-toggle-btn {
+      background: #F1F3F6;
+      color: #1F1F1F;
+      border-color: rgba(15, 23, 42, 0.12);
+    }
+    html[data-theme="light"] .mock-send-btn {
+      background: #1F1F1F;
+      color: #FFFFFF;
+    }
+    html[data-theme="light"] .native-menu-popup {
+      background: #FFFFFF;
+      border-color: rgba(15, 23, 42, 0.12);
+      box-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
+    }
+    html[data-theme="light"] .native-menu-item { color: #1F1F1F; }
+    html[data-theme="light"] .native-menu-item:hover { background: rgba(15, 23, 42, 0.06); }
+    html[data-theme="light"] .native-menu-item.is-selected {
+      color: #1A73E8;
+      background: #E8F0FE;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="mock-chat-area">
+      <h1>Antigravity Mock Workspace</h1>
+      <p>
+        点击底部模型按钮打开 <strong>The Periodic Table of Gemini</strong> 浮窗；
+        右键点击或按住 <code>Shift + 左键</code> 可随时呼出原生下拉菜单。
+      </p>
+      <div class="mock-hints">
+        <span class="mock-hint-chip">左键：周期表浮窗</span>
+        <span class="mock-hint-chip">右键 / Shift+左键：原生菜单</span>
+        <span class="mock-hint-chip">数字键 1–4：切换思考强度</span>
+        <span class="mock-hint-chip">双击元素：按当前强度快速切换</span>
+      </div>
+      <div id="load-error" class="status-error" hidden></div>
+    </div>
+
+    <div class="mock-composer">
+      <div class="mock-input">Ask Antigravity anything…</div>
+      <div class="mock-footer">
+        <div class="mock-footer-left">
+          <button
+            type="button"
+            class="model-trigger"
+            data-testid="model-selector-trigger"
+            aria-label="Select model"
+          >
+            <span id="active-model-label">Gemini 4 Neon (High)</span>
+            <span class="caret">▾</span>
+          </button>
+          <button type="button" id="theme-toggle" class="theme-toggle-btn">切换浅色</button>
+        </div>
+        <button type="button" class="mock-send-btn" aria-label="Send">↑</button>
+        <div id="native-menu" class="native-menu-popup" role="menu" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { buildOverlayScript } from './sidecars/periodic_table/overlay.js';
+
+    const themeToggleBtn = document.getElementById('theme-toggle');
+    function setPreviewTheme(mode) {
+      const next = mode === 'light' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      if (themeToggleBtn) {
+        themeToggleBtn.textContent = next === 'light' ? '切换深色' : '切换浅色';
+      }
+    }
+    const urlTheme = new URLSearchParams(window.location.search).get('theme');
+    setPreviewTheme(urlTheme === 'light' ? 'light' : 'dark');
+    if (themeToggleBtn) {
+      themeToggleBtn.addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme');
+        setPreviewTheme(cur === 'light' ? 'dark' : 'light');
+      });
+    }
+
+    const INITIAL_ACTIVE = 'Gemini 4 Neon (High)';
+    const MOCK_MODELS = [
+      { label: 'Gemini 4 Hydrogen (Low)', description: 'Fast & high-throughput everyday execution' },
+      { label: 'Gemini 4 Hydrogen (Medium)', description: 'Fast & high-throughput everyday execution' },
+      { label: 'Gemini 4 Hydrogen (High)', description: 'Fast & high-throughput everyday execution' },
+      { label: 'Gemini 4 Hydrogen (XHigh)', description: 'Fast & high-throughput everyday execution' },
+
+      { label: 'Gemini 4 Carbon (Low)', description: 'Deep reasoning for complex long-horizon work' },
+      { label: 'Gemini 4 Carbon (Medium)', description: 'Deep reasoning for complex long-horizon work' },
+      { label: 'Gemini 4 Carbon (High)', description: 'Deep reasoning for complex long-horizon work' },
+      { label: 'Gemini 4 Carbon (XHigh)', description: 'Deep reasoning for complex long-horizon work' },
+
+      { label: 'Gemini 4 Neon (Low)', description: 'Balanced flagship builder for coding and design' },
+      { label: 'Gemini 4 Neon (Medium)', description: 'Balanced flagship builder for coding and design' },
+      { label: 'Gemini 4 Neon (High)', description: 'Balanced flagship builder for coding and design', selected: true },
+      { label: 'Gemini 4 Neon (XHigh)', description: 'Balanced flagship builder for coding and design' },
+
+      { label: 'Gemini 4 Argon (Low)', description: 'Original Gemini 4 model for advanced workflows' },
+      { label: 'Gemini 4 Argon (Medium)', description: 'Original Gemini 4 model for advanced workflows' },
+      { label: 'Gemini 4 Argon (High)', description: 'Original Gemini 4 model for advanced workflows' },
+      { label: 'Gemini 4 Argon (XHigh)', description: 'Original Gemini 4 model for advanced workflows' },
+
+      { label: 'Orchestrator (Neon)', description: 'Multi-step agentic task orchestration' },
+
+      { label: 'Gemini 3.8 Flash (Low)', description: 'Ultra-low-latency legacy Flash model' },
+      { label: 'Gemini 3.8 Flash (Medium)', description: 'Ultra-low-latency legacy Flash model' },
+      { label: 'Gemini 3.8 Flash (High)', description: 'Ultra-low-latency legacy Flash model' },
+
+      { label: 'Claude Opus 5.5 (Low)', description: 'Anthropic flagship reasoning model' },
+      { label: 'Claude Opus 5.5 (Medium)', description: 'Anthropic flagship reasoning model' },
+      { label: 'Claude Opus 5.5 (High)', description: 'Anthropic flagship reasoning model' },
+
+      { label: 'Claude Sonnet 5.5 (Medium)', description: 'Anthropic balanced coding model' },
+      { label: 'Claude Sonnet 5.5 (High)', description: 'Anthropic balanced coding model' },
+
+      { label: 'GPT-OSS 120B (Medium)', description: 'Open-weight 120B reasoning model' },
+      { label: 'GPT-OSS 120B (High)', description: 'Open-weight 120B reasoning model' },
+      { label: 'View Usage', description: 'Open official Antigravity usage page' },
+    ];
+
+    let activeModel = INITIAL_ACTIVE;
+    const triggerLabelEl = document.getElementById('active-model-label');
+    const triggerBtn = document.querySelector('[data-testid="model-selector-trigger"]');
+    const nativeMenuEl = document.getElementById('native-menu');
+
+    function getCatalogSnapshot() {
+      return MOCK_MODELS.map((m, index) => ({
+        label: m.label,
+        description: m.description,
+        selected: m.label === activeModel,
+        disabled: false,
+        index,
+      }));
+    }
+
+    function renderNativeMenu() {
+      nativeMenuEl.textContent = '';
+      for (const item of getCatalogSnapshot()) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'native-menu-item' + (item.selected ? ' is-selected' : '');
+        btn.setAttribute('role', 'menuitem');
+        btn.innerHTML = '';
+        const text = document.createElement('span');
+        text.textContent = item.label;
+        const mark = document.createElement('span');
+        mark.textContent = item.selected ? '✓' : '';
+        btn.append(text, mark);
+        btn.addEventListener('click', () => {
+          selectModel(item.label);
+          nativeMenuEl.setAttribute('hidden', '');
+        });
+        nativeMenuEl.appendChild(btn);
+      }
+    }
+
+    function selectModel(label) {
+      activeModel = label;
+      triggerLabelEl.textContent = label;
+      renderNativeMenu();
+    }
+
+    triggerBtn.addEventListener('click', () => {
+      // Native fallback when Shift+Left-Click or bypassNativeOnce opens the native dropdown
+      const isHidden = nativeMenuEl.hasAttribute('hidden');
+      if (isHidden) {
+        renderNativeMenu();
+        nativeMenuEl.removeAttribute('hidden');
+      } else {
+        nativeMenuEl.setAttribute('hidden', '');
+      }
+    });
+
+    document.addEventListener('click', (event) => {
+      if (!nativeMenuEl.hasAttribute('hidden') && !nativeMenuEl.contains(event.target) && !triggerBtn.contains(event.target)) {
+        nativeMenuEl.setAttribute('hidden', '');
+      }
+    });
+
+    // Mock sidecar CDP binding for quota
+    window.__geminiPeriodicCall = (rawPayload) => {
+      try {
+        const req = JSON.parse(rawPayload);
+        if (req && req.type === 'quota') {
+          setTimeout(() => {
+            window.__geminiPeriodicResolve?.(req.id, {
+              ok: true,
+              fetchedAt: Date.now(),
+              groups: [
+                {
+                  name: 'Gemini Models',
+                  models: ['Gemini 4 Hydrogen', 'Gemini 4 Carbon', 'Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 3.8 Flash', 'Orchestrator'],
+                  remainingFraction: 0.92,
+                  fiveFraction: 0.92,
+                  weeklyFraction: 0.96,
+                  resetTimeSeconds: 11520,
+                  fiveResetSeconds: 11520,
+                  weeklyResetSeconds: 230400,
+                },
+                {
+                  name: 'Claude & GPT',
+                  models: ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'GPT-OSS 120B'],
+                  remainingFraction: 1.0,
+                  fiveFraction: 1.0,
+                  weeklyFraction: 1.0,
+                  resetTimeSeconds: 18000,
+                  fiveResetSeconds: 18000,
+                  weeklyResetSeconds: 518400,
+                },
+              ],
+              byModelBase: {
+                'Gemini 4 Hydrogen': { name: 'Gemini 4 Hydrogen', remainingFraction: 0.92, fiveFraction: 0.92, weeklyFraction: 0.96, resetTimeSeconds: 11520, fiveResetSeconds: 11520 },
+                'Gemini 4 Carbon': { name: 'Gemini 4 Carbon', remainingFraction: 0.92, fiveFraction: 0.92, weeklyFraction: 0.96, resetTimeSeconds: 11520, fiveResetSeconds: 11520 },
+                'Gemini 4 Neon': { name: 'Gemini 4 Neon', remainingFraction: 0.92, fiveFraction: 0.92, weeklyFraction: 0.96, resetTimeSeconds: 11520, fiveResetSeconds: 11520 },
+                'Gemini 4 Argon': { name: 'Gemini 4 Argon', remainingFraction: 0.92, fiveFraction: 0.92, weeklyFraction: 0.96, resetTimeSeconds: 11520, fiveResetSeconds: 11520 },
+                'Orchestrator': { name: 'Orchestrator', remainingFraction: 0.92, fiveFraction: 0.92, weeklyFraction: 0.96, resetTimeSeconds: 11520, fiveResetSeconds: 11520 },
+                'Gemini 3.8 Flash': { name: 'Gemini 3.8 Flash', remainingFraction: 0.92, fiveFraction: 0.92, weeklyFraction: 0.96, resetTimeSeconds: 11520, fiveResetSeconds: 11520 },
+                'Claude Opus 5.5': { name: 'Claude Opus 5.5', remainingFraction: 1.0, fiveFraction: 1.0, weeklyFraction: 1.0, resetTimeSeconds: 18000, fiveResetSeconds: 18000 },
+                'Claude Sonnet 5.5': { name: 'Claude Sonnet 5.5', remainingFraction: 1.0, fiveFraction: 1.0, weeklyFraction: 1.0, resetTimeSeconds: 18000, fiveResetSeconds: 18000 },
+                'GPT-OSS 120B': { name: 'GPT-OSS 120B', remainingFraction: 1.0, fiveFraction: 1.0, weeklyFraction: 1.0, resetTimeSeconds: 18000, fiveResetSeconds: 18000 },
+              },
+            });
+          }, 20);
+        }
+      } catch (_) {}
+    };
+
+    // Host adapter for clean preview integration without CDP
+    window.__geminiPeriodicHostAdapter = {
+      getCatalog: () => getCatalogSnapshot(),
+      selectModel: (label) => selectModel(label),
+      openNativeMenu: () => {
+        renderNativeMenu();
+        nativeMenuEl.removeAttribute('hidden');
+      },
+    };
+
+    try {
+      const resp = await fetch('./sidecars/periodic_table/elements.js');
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} loading elements.js`);
+      }
+      const elementsCode = await resp.text();
+      const overlayCode = buildOverlayScript(elementsCode, '__geminiPeriodicCall');
+      (0, eval)(overlayCode);
+      window.__geminiPeriodicOpen?.();
+    } catch (err) {
+      const errEl = document.getElementById('load-error');
+      errEl.textContent = 'Preview 初始化失败（请通过本地 HTTP 服务器打开 preview.html）: ' + (err && err.message ? err.message : String(err));
+      errEl.removeAttribute('hidden');
+    }
+  </script>
+</body>
+</html>

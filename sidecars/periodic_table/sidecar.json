@@ -1,0 +1,8 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "Elemental Picker",
+  "description": "Minimalist 118-element Periodic Table model selector & live quota viewer for Antigravity Desktop.",
+  "has_web_ui": false
+}
