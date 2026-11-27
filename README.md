@@ -60,7 +60,7 @@
 
 ### macOS / Linux (Recommended)
 
-Download and extract the latest `elemental-picker-v1.0.0.zip` from [GitHub Releases](https://github.com/Yanren1225/agy-elemental-picker/releases) (or clone this repo: `git clone https://github.com/Yanren1225/agy-elemental-picker.git`), then run:
+Download and extract the latest `elemental-picker-v1.0.1.zip` from [GitHub Releases](https://github.com/Yanren1225/agy-elemental-picker/releases) (or clone this repo: `git clone https://github.com/Yanren1225/agy-elemental-picker.git`), then run:
 
 ```bash
 chmod +x install-mac.sh
