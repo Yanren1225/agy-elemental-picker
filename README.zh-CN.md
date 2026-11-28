@@ -60,7 +60,7 @@
 
 ### macOS / Linux（推荐一键脚本）
 
-从 [GitHub Releases](https://github.com/Yanren1225/agy-elemental-picker/releases) 下载并解压最新的 `elemental-picker-v1.0.1.zip`（或克隆仓库：`git clone https://github.com/Yanren1225/agy-elemental-picker.git`），进入目录运行：
+从 [GitHub Releases](https://github.com/Yanren1225/agy-elemental-picker/releases) 下载并解压最新的 `elemental-picker-v1.0.2.zip`（或克隆仓库：`git clone https://github.com/Yanren1225/agy-elemental-picker.git`），进入目录运行：
 
 ```bash
 chmod +x install-mac.sh
