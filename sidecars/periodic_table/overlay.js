@@ -42,8 +42,22 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
   const PT_BINDING_NAME = ${serializedBindingName};
   const PT_HOST_ATTR = 'data-gemini-periodic-overlay';
   const PT_HIDE_STYLE_ATTR = 'data-gemini-periodic-hide';
+  const PT_PROBE_HIDE_ATTR = 'data-gemini-periodic-probe-hide';
   const PT_MENU_ITEM_SELECTOR = '[role="menuitem"], [role="option"], [role="menuitemradio"]';
-  const PT_MENU_CONTAINER_SELECTOR = '[role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
+  const PT_MENU_CONTAINER_SELECTOR = [
+    '[role="menu"]',
+    '[role="listbox"]',
+    '[data-radix-popper-content-wrapper]',
+    '[data-radix-portal]',
+    '[data-radix-menu-content]',
+    '[data-floating-ui-portal]',
+    '[data-headlessui-portal]',
+    '[data-base-ui-portal]',
+    '[data-slot="popover-content"]',
+    '[data-slot="dropdown-menu-content"]',
+    '[data-slot="select-content"]',
+    '[' + PT_PROBE_HIDE_ATTR + '="1"]',
+  ].join(', ');
 
   const elementBySymbol = new Map();
   for (const el of (Array.isArray(ELEMENTS) ? ELEMENTS : [])) {
@@ -55,7 +69,10 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
   let disposed = false;
   let modalOpen = false;
   let bypassNativeOnce = false;
-  let bypassTimer = null;
+  let lastTriggerEl = null;
+  let hideMenuStyleDepth = 0;
+  let hideMenuObserver = null;
+  const hiddenProbeNodes = new Set();
   let reqSeq = 0;
   const pendingRequests = new Map();
 
@@ -417,33 +434,62 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     }
   }
 
-  function clearBypassTimer() {
-    if (bypassTimer !== null) {
-      clearTimeout(bypassTimer);
-      bypassTimer = null;
-    }
-  }
-
-  function armBypassNativeOnce() {
-    bypassNativeOnce = true;
-    clearBypassTimer();
-    bypassTimer = setTimeout(() => {
-      bypassNativeOnce = false;
-      bypassTimer = null;
-    }, 150);
-  }
-
   function normalizeText(value) {
     return String(value || '').replace(/\\s+/g, ' ').trim();
   }
 
   function findTriggerButton() {
+    if (lastTriggerEl && lastTriggerEl.isConnected) {
+      return lastTriggerEl;
+    }
     const byTestId = document.querySelector('[data-testid="model-selector-trigger"]');
     if (byTestId) return byTestId;
     const candidates = document.querySelectorAll('button, [role="button"]');
     for (const btn of candidates) {
       const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
       if (aria.includes('model')) return btn;
+    }
+    return null;
+  }
+
+  function getEventPathNodes(event) {
+    if (event && typeof event.composedPath === 'function') {
+      const path = event.composedPath();
+      if (Array.isArray(path) && path.length > 0) return path;
+    }
+    const nodes = [];
+    let cur = event && event.target;
+    while (cur) {
+      nodes.push(cur);
+      cur = cur.parentNode || cur.host || null;
+    }
+    return nodes;
+  }
+
+  function findTriggerFromEvent(event) {
+    const nodes = getEventPathNodes(event);
+    for (const node of nodes) {
+      if (
+        node &&
+        node.nodeType === 1 &&
+        typeof node.getAttribute === 'function' &&
+        node.getAttribute('data-testid') === 'model-selector-trigger'
+      ) {
+        return node;
+      }
+    }
+    if (!document.querySelector('[data-testid="model-selector-trigger"]')) {
+      for (const node of nodes) {
+        if (
+          node &&
+          node.nodeType === 1 &&
+          typeof node.matches === 'function' &&
+          node.matches('button, [role="button"]')
+        ) {
+          const aria = (node.getAttribute('aria-label') || '').toLowerCase();
+          if (aria.includes('model')) return node;
+        }
+      }
     }
     return null;
   }
@@ -461,28 +507,22 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     return false;
   }
 
-  function isEventOnTrigger(event, trigger) {
-    if (!trigger) return false;
-    const target = event.target;
-    if (target === trigger || (target instanceof Node && trigger.contains(target))) {
-      return true;
-    }
-    if (typeof event.composedPath === 'function') {
-      return event.composedPath().includes(trigger);
-    }
-    return false;
-  }
-
   function injectHideMenuStyle() {
     removeHideMenuStyle();
     const style = document.createElement('style');
     style.setAttribute(PT_HIDE_STYLE_ATTR, '1');
-    style.textContent = \`\${PT_MENU_CONTAINER_SELECTOR} {
+    const hideProps = \`
       opacity: 0 !important;
+      clip-path: inset(50%) !important;
       pointer-events: none !important;
       transition: none !important;
       animation: none !important;
-    }\`;
+    \`;
+    style.textContent = \`
+      \${PT_MENU_CONTAINER_SELECTOR} { \${hideProps} }
+      [popover]:popover-open { \${hideProps} }
+      [role="dialog"]:not([\${PT_HOST_ATTR}]):has(\${PT_MENU_ITEM_SELECTOR}) { \${hideProps} }
+    \`;
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -491,6 +531,57 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     for (const node of existing) {
       node.remove();
     }
+  }
+
+  function clearHiddenProbeNodes() {
+    for (const node of hiddenProbeNodes) {
+      try {
+        node.removeAttribute(PT_PROBE_HIDE_ATTR);
+      } catch (_) {}
+    }
+    hiddenProbeNodes.clear();
+  }
+
+  function acquireHideMenuStyle() {
+    hideMenuStyleDepth += 1;
+    if (hideMenuStyleDepth === 1) {
+      injectHideMenuStyle();
+      if (typeof MutationObserver === 'function' && document.body) {
+        try {
+          hideMenuObserver = new MutationObserver((mutations) => {
+            for (const m of mutations) {
+              for (const node of m.addedNodes) {
+                if (
+                  node &&
+                  node.nodeType === 1 &&
+                  node !== host &&
+                  typeof node.hasAttribute === 'function' &&
+                  !node.hasAttribute(PT_HOST_ATTR)
+                ) {
+                  node.setAttribute(PT_PROBE_HIDE_ATTR, '1');
+                  hiddenProbeNodes.add(node);
+                }
+              }
+            }
+          });
+          hideMenuObserver.observe(document.body, { childList: true });
+        } catch (_) {}
+      }
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      hideMenuStyleDepth = Math.max(0, hideMenuStyleDepth - 1);
+      if (hideMenuStyleDepth === 0) {
+        if (hideMenuObserver) {
+          try { hideMenuObserver.disconnect(); } catch (_) {}
+          hideMenuObserver = null;
+        }
+        clearHiddenProbeNodes();
+        removeHideMenuStyle();
+      }
+    };
   }
 
   function scrapeMenuItem(node, index) {
@@ -557,54 +648,153 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     });
   }
 
+  function waitForMenuClosed(timeoutMs = 150) {
+    return new Promise((resolve) => {
+      const start = performance.now();
+      function check() {
+        if (disposed || queryMenuItems().length === 0) {
+          resolve(true);
+          return;
+        }
+        if (performance.now() - start >= timeoutMs) {
+          resolve(false);
+          return;
+        }
+        requestAnimationFrame(check);
+      }
+      requestAnimationFrame(check);
+    });
+  }
+
   function triggerNativeOpen(trigger) {
     if (!trigger) return;
-    armBypassNativeOnce();
+    bypassNativeOnce = true;
     try {
-      trigger.dispatchEvent(new PointerEvent('pointerdown', {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-      }));
-    } catch (_) {}
-    trigger.click();
+      try {
+        trigger.dispatchEvent(new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          isPrimary: true,
+        }));
+      } catch (_) {}
+      try {
+        trigger.dispatchEvent(new MouseEvent('mousedown', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+        }));
+      } catch (_) {}
+      try {
+        trigger.dispatchEvent(new PointerEvent('pointerup', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          isPrimary: true,
+        }));
+      } catch (_) {}
+      try {
+        trigger.dispatchEvent(new MouseEvent('mouseup', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+        }));
+      } catch (_) {}
+      trigger.click();
+    } finally {
+      bypassNativeOnce = false;
+    }
   }
 
   let suppressInternalEscape = false;
 
-  function closeNativeMenuQuietly(trigger) {
+  async function closeNativeMenuQuietly(trigger) {
+    if (queryMenuItems().length === 0) return;
     suppressInternalEscape = true;
     try {
-      document.dispatchEvent(new KeyboardEvent('keydown', {
+      const escInit = {
         key: 'Escape',
         code: 'Escape',
+        keyCode: 27,
+        which: 27,
         bubbles: true,
         cancelable: true,
-      }));
+      };
+      const target =
+        document.activeElement && document.activeElement !== document.body
+          ? document.activeElement
+          : document;
+      target.dispatchEvent(new KeyboardEvent('keydown', escInit));
+      if (target !== document) {
+        document.dispatchEvent(new KeyboardEvent('keydown', escInit));
+      }
     } catch (_) {} finally {
       suppressInternalEscape = false;
     }
-    if (queryMenuItems().length > 0 && trigger) {
+
+    const closedByEsc = await waitForMenuClosed(120);
+    if (!closedByEsc && !disposed && queryMenuItems().length > 0 && trigger) {
       triggerNativeOpen(trigger);
+      await waitForMenuClosed(120);
     }
+    if (!disposed) {
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+  }
+
+  function isModelContextCandidate(obj) {
+    return Boolean(
+      obj &&
+      typeof obj === 'object' &&
+      Array.isArray(obj.modelOptions) &&
+      typeof obj.setSelectedModel === 'function'
+    );
   }
 
   function findModelContext(triggerBtn) {
     if (!triggerBtn) return null;
     try {
-      const fk = Object.keys(triggerBtn).find((k) => k.startsWith('__reactFiber$'));
-      if (!fk) return null;
-      let cur = triggerBtn[fk];
+      let fiber = null;
+      let el = triggerBtn;
+      for (let depth = 0; el && depth < 5 && !fiber; depth += 1) {
+        const fk = Object.keys(el).find(
+          (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')
+        );
+        if (fk) {
+          fiber = el[fk];
+        } else {
+          el = el.parentElement;
+        }
+      }
+      if (!fiber) return null;
+
+      let cur = fiber;
       while (cur) {
         const p = cur.memoizedProps;
-        const v = p && p.value;
-        const candidate =
-          v && typeof v === 'object' && Array.isArray(v.modelOptions) && typeof v.setSelectedModel === 'function'
-            ? v
-            : p && Array.isArray(p.modelOptions) && typeof p.setSelectedModel === 'function'
-              ? p
-              : null;
-        if (candidate) return candidate;
+        if (p) {
+          if (isModelContextCandidate(p.value)) return p.value;
+          if (isModelContextCandidate(p)) return p;
+        }
+
+        let dep = cur.dependencies && cur.dependencies.firstContext;
+        let depGuard = 0;
+        while (dep && depGuard < 32) {
+          const ctxVal = dep.context && dep.context._currentValue;
+          if (isModelContextCandidate(ctxVal)) return ctxVal;
+          dep = dep.next;
+          depGuard += 1;
+        }
+
+        let st = cur.memoizedState;
+        let stGuard = 0;
+        while (st && stGuard < 32) {
+          const val = st.memoizedState;
+          if (isModelContextCandidate(val)) return val;
+          if (Array.isArray(val) && isModelContextCandidate(val[0])) return val[0];
+          st = st.next;
+          stGuard += 1;
+        }
+
         cur = cur.return;
       }
     } catch (_) {}
@@ -766,7 +956,7 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     return catalog;
   }
 
-  async function probeNativeMenu() {
+  async function probeNativeMenu(preferredTrigger) {
     const adapter = window.__geminiPeriodicHostAdapter;
     if (adapter && typeof adapter.getCatalog === 'function') {
       const list = await adapter.getCatalog();
@@ -782,7 +972,7 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
       return cachedCatalog;
     }
 
-    const trigger = findTriggerButton();
+    const trigger = preferredTrigger || findTriggerButton();
     if (!trigger) return cachedCatalog;
 
     // Fast path: read complete model catalog + reasoning effort tiers directly from Antigravity's React context (0ms, zero flicker)
@@ -793,7 +983,7 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     }
 
     const alreadyOpen = queryMenuItems().length > 0;
-    injectHideMenuStyle();
+    const releaseHide = acquireHideMenuStyle();
     try {
       if (!alreadyOpen) {
         triggerNativeOpen(trigger);
@@ -812,17 +1002,16 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
         });
       }
       if (!alreadyOpen) {
-        closeNativeMenuQuietly(trigger);
+        await closeNativeMenuQuietly(trigger);
       }
     } finally {
       bypassNativeOnce = false;
-      clearBypassTimer();
-      removeHideMenuStyle();
+      releaseHide();
     }
     return cachedCatalog;
   }
 
-  async function selectModelInHost(label) {
+  async function selectModelInHost(label, preferredTrigger) {
     if (!label) return false;
     const adapter = window.__geminiPeriodicHostAdapter;
     if (adapter && typeof adapter.selectModel === 'function') {
@@ -845,7 +1034,7 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
       return true;
     }
 
-    const trigger = findTriggerButton();
+    const trigger = preferredTrigger || findTriggerButton();
     if (!trigger) return false;
 
     // Fast path: apply model + reasoning effort directly via Antigravity's React model context
@@ -865,7 +1054,7 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
       }
     }
 
-    injectHideMenuStyle();
+    const releaseHide = acquireHideMenuStyle();
     try {
       if (queryMenuItems().length === 0) {
         triggerNativeOpen(trigger);
@@ -878,29 +1067,31 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
         scraped.find((item) => normalizeText(item.label) === targetNorm);
       if (match && match._node) {
         match._node.click();
-        await new Promise((r) => requestAnimationFrame(r));
+        await waitForMenuClosed(120);
+        if (!disposed) {
+          await new Promise((r) => requestAnimationFrame(r));
+        }
         cachedCatalog = cachedCatalog.map((item) => ({
           ...item,
           selected: item.label === label,
         }));
         return true;
       }
-      closeNativeMenuQuietly(trigger);
+      await closeNativeMenuQuietly(trigger);
       return false;
     } finally {
       bypassNativeOnce = false;
-      clearBypassTimer();
-      removeHideMenuStyle();
+      releaseHide();
     }
   }
 
-  function openNativeMenu() {
+  function openNativeMenu(preferredTrigger) {
     const adapter = window.__geminiPeriodicHostAdapter;
     if (adapter && typeof adapter.openNativeMenu === 'function') {
       adapter.openNativeMenu();
       return;
     }
-    const trigger = findTriggerButton();
+    const trigger = preferredTrigger || findTriggerButton();
     if (!trigger) return;
     triggerNativeOpen(trigger);
   }
@@ -1155,7 +1346,7 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
         --pt-tier-sel-hover-bg: #AECBFA;
         position: fixed;
         inset: 0;
-        z-index: 2147483640;
+        z-index: 2147483647;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -2211,8 +2402,13 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     await selectModelInHost(label);
   }
 
-  async function openModal() {
+  async function openModal(preferredTrigger) {
     if (disposed) return;
+    const trigger = preferredTrigger || findTriggerButton();
+    if (trigger) {
+      lastTriggerEl = trigger;
+    }
+
     ensureShadowUI();
     usageViewOpen = false;
     els.usageView.setAttribute('hidden', '');
@@ -2223,23 +2419,44 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     lockedByUser = false;
     hoveredTarget = null;
 
+    const adapter = window.__geminiPeriodicHostAdapter;
+    let resolvedSync = false;
+    if (!adapter && trigger) {
+      const syncCatalog = readCatalogFromReactContext(trigger);
+      if (Array.isArray(syncCatalog) && syncCatalog.length > 0) {
+        cachedCatalog = syncCatalog;
+        resolvedSync = true;
+      }
+    }
+
     if (cachedCatalog.length > 0) {
       cachedGrouped = groupCatalogModels(cachedCatalog);
       lockedTarget = getDefaultTarget();
-      renderGrid();
-      renderOtherBar();
-      renderBanner();
     } else {
       lockedTarget = { kind: 'element', symbol: 'Ne' };
-      renderGrid();
-      renderOtherBar();
-      renderBanner();
     }
+    renderUsageButton();
+    renderGrid();
+    renderOtherBar();
+    renderBanner();
 
     els.backdrop.removeAttribute('hidden');
     requestQuota();
 
-    const freshCatalog = await probeNativeMenu();
+    if (!adapter && queryMenuItems().length > 0) {
+      const releaseHide = acquireHideMenuStyle();
+      try {
+        await closeNativeMenuQuietly(trigger);
+      } finally {
+        releaseHide();
+      }
+    }
+
+    if (resolvedSync) {
+      return;
+    }
+
+    const freshCatalog = await probeNativeMenu(trigger);
     if (!disposed && modalOpen && Array.isArray(freshCatalog)) {
       cachedGrouped = groupCatalogModels(freshCatalog);
       if (!lockedByUser) {
@@ -2261,59 +2478,111 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     els.backdrop.setAttribute('hidden', '');
   }
 
-  function onDocumentPointerDown(event) {
+  function isUnmodifiedPrimaryPointer(event) {
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+      return false;
+    }
+    if (typeof event.button === 'number' && event.button !== 0) {
+      return false;
+    }
+    return true;
+  }
+
+  function onWindowPointerDown(event) {
     if (disposed || bypassNativeOnce) return;
     if (isEventInsideOverlay(event)) return;
-    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || event.button !== 0) {
-      return;
-    }
-    const trigger = findTriggerButton();
-    if (!isEventOnTrigger(event, trigger)) return;
+    if (!isUnmodifiedPrimaryPointer(event)) return;
+    const trigger = findTriggerFromEvent(event);
+    if (!trigger) return;
+    lastTriggerEl = trigger;
     event.stopPropagation();
     event.stopImmediatePropagation();
   }
 
-  function onDocumentClick(event) {
-    if (disposed) return;
-    if (bypassNativeOnce) {
-      bypassNativeOnce = false;
-      clearBypassTimer();
-      return;
-    }
+  function onWindowMouseDown(event) {
+    if (disposed || bypassNativeOnce) return;
     if (isEventInsideOverlay(event)) return;
-    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || event.button !== 0) {
-      return;
-    }
-    const trigger = findTriggerButton();
-    if (!isEventOnTrigger(event, trigger)) return;
+    if (!isUnmodifiedPrimaryPointer(event)) return;
+    const trigger = findTriggerFromEvent(event);
+    if (!trigger) return;
+    lastTriggerEl = trigger;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+  }
+
+  function onWindowPointerUp(event) {
+    if (disposed || bypassNativeOnce) return;
+    if (isEventInsideOverlay(event)) return;
+    if (!isUnmodifiedPrimaryPointer(event)) return;
+    const trigger = findTriggerFromEvent(event);
+    if (!trigger) return;
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+  }
+
+  function onWindowMouseUp(event) {
+    if (disposed || bypassNativeOnce) return;
+    if (isEventInsideOverlay(event)) return;
+    if (!isUnmodifiedPrimaryPointer(event)) return;
+    const trigger = findTriggerFromEvent(event);
+    if (!trigger) return;
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+  }
+
+  function onWindowClick(event) {
+    if (disposed) return;
+    if (bypassNativeOnce) return;
+    if (isEventInsideOverlay(event)) return;
+    if (!isUnmodifiedPrimaryPointer(event)) return;
+    const trigger = findTriggerFromEvent(event);
+    if (!trigger) return;
+    lastTriggerEl = trigger;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
     if (modalOpen) {
       closeModal();
     } else {
-      openModal();
+      openModal(trigger);
     }
   }
 
-  function onDocumentContextMenu(event) {
+  function onWindowContextMenu(event) {
     if (disposed) return;
     if (isEventInsideOverlay(event)) return;
-    const trigger = findTriggerButton();
-    if (!isEventOnTrigger(event, trigger)) return;
+    const trigger = findTriggerFromEvent(event);
+    if (!trigger) return;
+    lastTriggerEl = trigger;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
     if (modalOpen) closeModal();
-    openNativeMenu();
+    openNativeMenu(trigger);
   }
 
-  function onDocumentKeyDown(event) {
-    if (disposed || !modalOpen || suppressInternalEscape) return;
+  function onWindowKeyDown(event) {
+    if (disposed || suppressInternalEscape) return;
+
+    if (!modalOpen) {
+      if (bypassNativeOnce || isEventInsideOverlay(event)) return;
+      if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'ArrowDown') return;
+      const trigger = findTriggerFromEvent(event);
+      if (!trigger) return;
+      lastTriggerEl = trigger;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      openModal(trigger);
+      return;
+    }
 
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
+      event.stopImmediatePropagation();
       if (usageViewOpen) {
         setUsageViewOpen(false);
       } else {
@@ -2359,10 +2628,13 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
     }
   }
 
-  document.addEventListener('pointerdown', onDocumentPointerDown, true);
-  document.addEventListener('click', onDocumentClick, true);
-  document.addEventListener('contextmenu', onDocumentContextMenu, true);
-  document.addEventListener('keydown', onDocumentKeyDown, true);
+  window.addEventListener('pointerdown', onWindowPointerDown, true);
+  window.addEventListener('mousedown', onWindowMouseDown, true);
+  window.addEventListener('pointerup', onWindowPointerUp, true);
+  window.addEventListener('mouseup', onWindowMouseUp, true);
+  window.addEventListener('click', onWindowClick, true);
+  window.addEventListener('contextmenu', onWindowContextMenu, true);
+  window.addEventListener('keydown', onWindowKeyDown, true);
 
   try {
     if (typeof window.matchMedia === 'function') {
@@ -2398,13 +2670,22 @@ export function buildOverlayScript(elementsBundleCode, bindingName = '__geminiPe
   window.__geminiPeriodicDispose = function () {
     disposed = true;
     modalOpen = false;
-    clearBypassTimer();
+    lastTriggerEl = null;
+    hideMenuStyleDepth = 0;
+    if (hideMenuObserver) {
+      try { hideMenuObserver.disconnect(); } catch (_) {}
+      hideMenuObserver = null;
+    }
+    clearHiddenProbeNodes();
     removeHideMenuStyle();
 
-    document.removeEventListener('pointerdown', onDocumentPointerDown, true);
-    document.removeEventListener('click', onDocumentClick, true);
-    document.removeEventListener('contextmenu', onDocumentContextMenu, true);
-    document.removeEventListener('keydown', onDocumentKeyDown, true);
+    window.removeEventListener('pointerdown', onWindowPointerDown, true);
+    window.removeEventListener('mousedown', onWindowMouseDown, true);
+    window.removeEventListener('pointerup', onWindowPointerUp, true);
+    window.removeEventListener('mouseup', onWindowMouseUp, true);
+    window.removeEventListener('click', onWindowClick, true);
+    window.removeEventListener('contextmenu', onWindowContextMenu, true);
+    window.removeEventListener('keydown', onWindowKeyDown, true);
 
     if (themeObserver) {
       try { themeObserver.disconnect(); } catch (_) {}
